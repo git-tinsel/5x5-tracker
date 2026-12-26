@@ -1,5 +1,658 @@
-your-repo/
-├── index.html            ← the app (updated to auto-install as a PWA)
-├── manifest.webmanifest  ← makes it installable (icon, app name, colors)
-├── sw.js                 ← service worker: offline caching + instant updates
-└── icon.svg              ← app icon (purple 5×5)
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#6d4aff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>5×5 Tracker</title>
+<style>
+  :root{
+    --bg:#14121c; --panel:#1e1b2e; --panel2:#262238; --line:#3a3454;
+    --text:#e8e5f2; --dim:#9a93b8; --accent:#6d4aff; --accent2:#8b70ff;
+    --good:#3ecf8e; --warn:#ffb454; --bad:#ff6470;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  body{margin:0; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text);}
+  .wrap{max-width:520px; margin:0 auto; padding:16px 16px 90px;}
+  h1{font-size:1.35rem; margin:8px 0 2px;}
+  .sub{color:var(--dim); font-size:.85rem; margin-bottom:14px;}
+  nav{position:fixed; bottom:0; left:0; right:0; display:flex; background:var(--panel); border-top:1px solid var(--line); z-index:10;}
+  nav button{flex:1; background:none; border:none; color:var(--dim); padding:12px 4px 14px; font-size:.78rem; cursor:pointer;}
+  nav button.active{color:var(--accent2); font-weight:600;}
+  nav span{display:block; font-size:1.15rem; margin-bottom:2px;}
+  .card{background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:14px;}
+  .card h2{margin:0 0 4px; font-size:1.05rem;}
+  .meta{color:var(--dim); font-size:.8rem; margin-bottom:10px;}
+  .wrow{display:flex; align-items:center; gap:8px; margin-top:8px;}
+  .wbtn{background:var(--panel2); border:1px solid var(--line); color:var(--text); border-radius:10px; min-width:66px; min-height:40px; font-size:.85rem; font-weight:600; cursor:pointer; padding:4px 10px;}
+  .wbtn:active{background:var(--accent);}
+  .wval{font-size:1.05rem; font-weight:700; color:var(--text); min-width:92px; text-align:center;}
+  .platebox{display:flex; align-items:baseline; gap:6px; margin-top:10px; padding:8px 12px; background:rgba(109,74,255,.12); border:1px solid rgba(139,112,255,.35); border-radius:10px; flex-wrap:wrap; color:#cdc3ff; font-size:.85rem; font-weight:400;}
+  .sets{display:flex; gap:8px; flex-wrap:wrap; margin-top:10px;}
+  .setbtn{flex:1 1 56px; min-height:46px; border-radius:10px; border:1px solid var(--line); background:var(--panel2); color:var(--text); font-size:.95rem; cursor:pointer; padding:4px;}
+  .setbtn.done{background:rgba(62,207,142,.18); border-color:var(--good); color:var(--good); font-weight:700;}
+  .setbtn.fail{background:rgba(255,100,112,.15); border-color:var(--bad); color:var(--bad); font-weight:700;}
+  .bigbtn{width:100%; padding:14px; border-radius:12px; border:none; background:var(--accent); color:#fff; font-size:1rem; font-weight:600; cursor:pointer; margin-top:12px;}
+  .bigbtn:disabled{opacity:.35; cursor:default;}
+  .ghost{background:transparent; border:1px solid var(--line); color:var(--dim); width:auto; padding:8px 14px; font-size:.85rem; margin-top:8px;}
+  .banner{background:rgba(255,180,84,.12); border:1px solid var(--warn); color:var(--warn); border-radius:10px; padding:10px 12px; font-size:.85rem; margin-bottom:14px;}
+  .warm{color:var(--dim); font-size:.78rem; margin-top:8px; line-height:1.5;}
+  .guide p{font-size:.83rem; line-height:1.55; color:var(--dim); margin:8px 0 0;}
+  .guide b{color:var(--text);}
+  .guide .step{color:var(--text);}
+  .faq .q{color:var(--text); font-size:.86rem; font-weight:600; margin-top:10px;}
+  .faq .a{color:var(--dim); font-size:.82rem; line-height:1.5; margin:3px 0 0;}
+  .row{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-bottom:1px solid var(--line);}
+  .row:last-child{border-bottom:none;}
+  input,select{background:var(--panel2); border:1px solid var(--line); color:var(--text); border-radius:8px; padding:8px; font-size:.95rem; width:90px;}
+  select{width:auto;}
+  .hist-date{color:var(--dim); font-size:.75rem; margin-bottom:4px;}
+  .hist-ex{display:flex; justify-content:space-between;}
+  .ok{color:var(--good);} .miss{color:var(--bad);}
+  .timer{position:fixed; bottom:70px; right:16px; background:var(--accent); color:#fff; border-radius:50px; padding:12px 18px; font-weight:700; font-size:1.05rem; box-shadow:0 4px 18px rgba(0,0,0,.5); cursor:pointer; z-index:20;}
+  .deload-tag{background:rgba(255,100,112,.15); color:var(--bad); font-size:.7rem; padding:2px 8px; border-radius:6px; margin-left:8px; vertical-align:middle;}
+  .legend{display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 6px; align-items:center;}
+  .chip{display:inline-flex; align-items:center; gap:5px; background:var(--panel2); border:1px solid var(--line); color:var(--text); border-radius:20px; padding:4px 10px; font-size:.75rem; cursor:pointer;}
+  .chip .dot{width:9px; height:9px; border-radius:50%; display:inline-block;}
+  .chip.off{opacity:.35;}
+  .chip.ctrl{border-color:var(--accent); color:var(--accent2); font-weight:600;}
+  svg.chart{width:100%; height:auto; display:block;}
+  svg.chart text{fill:#9a93b8; font-size:11px; font-family:inherit;}
+  .bwrow{display:flex; gap:8px; align-items:center; margin-top:8px;}
+  .bwrow input{width:90px;}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<div id="timerEl"></div>
+<nav>
+  <button data-tab="workout"><span>🏋️</span>Workout</button>
+  <button data-tab="history"><span>📋</span>History</button>
+  <button data-tab="settings"><span>⚙️</span>Settings</button>
+</nav>
+
+<script>
+"use strict";
+/* ---------- Model ---------- */
+const EX = {
+  squat:    {name:"Squat",        sets:5, defStart:20, defInc:2.5, color:"#a78bff"},
+  bench:    {name:"Bench Press",  sets:5, defStart:20, defInc:2.5, color:"#3ecf8e"},
+  row:      {name:"Barbell Row",  sets:5, defStart:20, defInc:2.5, color:"#ffb454"},
+  ohp:      {name:"Overhead Press",sets:5, defStart:20, defInc:2.5, color:"#ff8fa3"},
+  deadlift: {name:"Deadlift",     sets:1, defStart:40, defInc:5, color:"#54c7ec"}
+};
+const SERIES_ORDER = ["squat","bench","row","ohp","deadlift","body"];
+const BODY_COLOR = "#e8e5f2";
+const WORKOUTS = { A:["squat","bench","row"], B:["squat","ohp","deadlift"] };
+const BAR_KG = 20;
+
+const LS_KEY = "fivexfive_v1";
+const REAL_KEY = "fivexfive_real_backup";
+let state = load();
+
+function defaultState(){
+  const ex = {}, vis = {};
+  for(const k in EX){ ex[k] = {weight:EX[k].defStart, inc:EX[k].defInc, failStreak:0, lastFailDay:null}; vis[k]=true; }
+  vis.body = true;
+  return {unit:"kg", next:"A", exercises:ex, history:[], body:[], vis:vis, draft:null};
+}
+
+/* Sets arrays are stored with -1 = "not logged" so they survive JSON round-trips. */
+function isValidRep(v){ return typeof v === "number" && Number.isFinite(v) && v >= -1 && v <= 5; }
+function normalizeSets(arr){
+  if(!Array.isArray(arr)) return [];
+  return Array.from(arr, v => isValidRep(v) ? v : -1);
+}
+function sanitize(s){
+  for(const k in EX){
+    const e = s.exercises && s.exercises[k];
+    if(e && typeof e === "object"){
+      if(typeof e.weight !== "number" || !(e.weight > 0)) e.weight = EX[k].defStart;
+      if(typeof e.inc !== "number" || !(e.inc > 0)) e.inc = EX[k].defInc;
+      if(typeof e.failStreak !== "number" || e.failStreak < 0) e.failStreak = 0;
+    }
+  }
+  if(!s.vis || typeof s.vis !== "object") s.vis = defaultState().vis;
+  if(!Array.isArray(s.body)) s.body = [];
+  if(s.draft && Array.isArray(s.draft.items)) s.draft.items.forEach(it => { it.sets = normalizeSets(it.sets); });
+  if(Array.isArray(s.history)) s.history.forEach(h => { if(Array.isArray(h.items)) h.items.forEach(it => { it.sets = normalizeSets(it.sets); }); });
+  return s;
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(!raw) return defaultState();
+    const s = JSON.parse(raw);
+    if(!s || !s.exercises) return defaultState();
+    return sanitize(s);
+  }catch(e){ return defaultState(); }
+}
+function save(){
+  if(state.draft && Array.isArray(state.draft.items)) state.draft.items.forEach(it => { it.sets = normalizeSets(it.sets); });
+  if(Array.isArray(state.history)) state.history.forEach(h => { if(Array.isArray(h.items)) h.items.forEach(it => { it.sets = normalizeSets(it.sets); }); });
+  localStorage.setItem(LS_KEY, JSON.stringify(state));
+}
+function isUnset(v){ return v === undefined || v === null || v < 0; }
+
+/* ---------- Unit helpers ---------- */
+function disp(kg){ return state.unit==="kg" ? kg : Math.round(kg*2.20462); }
+function fromDisp(v){ v = parseFloat(v); if(isNaN(v)||v<=0) return null; return state.unit==="kg" ? v : v/2.20462; }
+function roundPlateKg(kg){ return state.unit==="kg" ? Math.round(kg/2.5)*2.5 : Math.round((kg*2.20462)/5)*5/2.20462; }
+function stepKg(){ return state.unit==="kg" ? 2.5 : 5/2.20462; }
+function u(){ return state.unit; }
+
+/* ---------- Progression ---------- */
+function completeWorkout(w, items){
+  const notes = [];
+  const today = new Date().toDateString();
+  for(const it of items){
+    const ex = state.exercises[it.ex];
+    const targetSets = EX[it.ex].sets;
+    const logged = it.sets.slice(0, targetSets).filter(v => !isUnset(v));
+    const success = logged.length===targetSets && logged.every(r=>r===5);
+    if(success){
+      ex.weight = roundPlateKg(ex.weight + ex.inc);
+      ex.failStreak = 0;
+      ex.lastFailDay = null;
+    } else {
+      if(ex.lastFailDay !== today){
+        ex.failStreak++;
+        ex.lastFailDay = today;
+      }
+      if(ex.failStreak >= 3){
+        const old = ex.weight;
+        ex.weight = roundPlateKg(ex.weight * 0.9);
+        ex.failStreak = 0;
+        ex.lastFailDay = null;
+        notes.push(EX[it.ex].name + ": failed 3 workouts in a row → deload to " + disp(old) + " → " + disp(ex.weight) + " " + u());
+      }
+    }
+  }
+  state.history.unshift({date:new Date().toISOString(), w:w, items:items});
+  state.draft = null;
+  state.next = w==="A" ? "B" : "A";
+  save();
+  return notes;
+}
+
+function editPastWeight(idx, exKey, val){
+  const x = fromDisp(val);
+  if(x==null) { render(); return; }
+  const h = state.history[idx];
+  if(!h) return;
+  const item = h.items.find(it=>it.ex===exKey);
+  if(item) item.weight = x;
+  save(); render();
+}
+function delPastWorkout(idx){
+  if(!confirm("Delete this workout from history? The automatic weights/streaks will NOT be recalculated — fix those in Settings if needed.")) return;
+  state.history.splice(idx,1);
+  save(); render();
+}
+
+/* ---------- Warmup & plates ---------- */
+function warmupLine(workKg){
+  const steps = [[1,"bar ×5",BAR_KG],[0.4,"×5"],[0.6,"×3"],[0.8,"×2"]];
+  let out = [];
+  for(const [frac,label,force] of steps){
+    let w = force!=null ? force : roundPlateKg(workKg*frac);
+    if(force==null && (w<=BAR_KG || w>=workKg)) continue;
+    out.push(disp(w)+" "+u()+" "+label);
+  }
+  return out.join(" · ");
+}
+function fmt(v){ const r = Math.round(v*100)/100; return (r % 1 === 0) ? r.toFixed(0) : String(r); }
+function platesText(totalKg){
+  const added = totalKg - BAR_KG;
+  if(added <= 0.001) return "+0 "+u()+" (bar only)";
+  const avail = state.unit==="kg" ? [25,20,15,10,5,2.5,1.25] : [25,20,15,10,5,2.5];
+  let per = added/2, rem = per, parts = [];
+  for(const p of avail){ const n = Math.floor(rem/p + 1e-9); if(n>0){ parts.push(n+"×"+disp(p)); rem -= n*p; } }
+  if(!parts.length) return "+"+fmt(added)+" "+u()+" (lighter than smallest plates)";
+  return "+"+fmt(added)+" "+u()+" ("+fmt(per)+" "+u()+"/side · "+parts.join(" + ")+")";
+}
+
+/* ---------- Rest timer ---------- */
+let timerInt = null, timerEnd = 0;
+function beep(){
+  try{
+    const ctx = new (window.AudioContext||window.webkitAudioContext)();
+    [0,0.25,0.5].forEach(t=>{
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.frequency.value = 880; g.gain.value = 0.25;
+      o.connect(g); g.connect(ctx.destination);
+      o.start(ctx.currentTime+t); o.stop(ctx.currentTime+t+0.15);
+    });
+  }catch(e){}
+}
+function startRest(sec){
+  clearInterval(timerInt); timerEnd = Date.now()+sec*1000;
+  timerInt = setInterval(()=>{
+    const left = Math.ceil((timerEnd-Date.now())/1000);
+    const el = document.getElementById("timerEl");
+    if(left<=0){ clearInterval(timerInt); timerInt=null; el.innerHTML=""; beep(); return; }
+    el.innerHTML = '<div class="timer" onclick="clearInterval(timerInt);timerInt=null;this.parentNode.innerHTML=\'\'">'+Math.floor(left/60)+':'+String(left%60).padStart(2,'0')+' ✕</div>';
+  }, 250);
+}
+
+/* ---------- Demo data (for testing the graph & history) ---------- */
+function genDemo(){
+  const w = {squat:60, bench:40, row:40, ohp:30, deadlift:80};
+  const streak = {squat:0, bench:0, row:0, ohp:0, deadlift:0};
+  const squatFails = new Set([13,14,15]);
+  const ohpFails = new Set([8]);
+  const history = [], body = [];
+  const start = new Date(); start.setDate(start.getDate()-55); start.setHours(18,0,0,0);
+  let si = 0, day = new Date(start);
+  for(let i=0; i<=58; i++){
+    const dow = day.getDay();
+    if(dow===1 || dow===3 || dow===5){
+      const wk = si % 2 === 0 ? "A" : "B";
+      const items = [];
+      for(const exKey of WORKOUTS[wk]){
+        const failed = (exKey==="squat" && squatFails.has(si)) || (exKey==="ohp" && ohpFails.has(si));
+        const n = EX[exKey].sets;
+        const sets = [];
+        for(let s=0; s<n; s++) sets.push(failed && s===n-1 ? 4 : 5);
+        items.push({ex:exKey, weight:w[exKey], sets:sets});
+        if(!failed){
+          w[exKey] = roundPlateKg(w[exKey] + (exKey==="deadlift" ? 5 : 2.5));
+          streak[exKey] = 0;
+        } else {
+          streak[exKey]++;
+          if(streak[exKey] >= 3){ w[exKey] = roundPlateKg(w[exKey]*0.9); streak[exKey]=0; }
+        }
+      }
+      history.push({date:new Date(day).toISOString(), w:wk, items:items, demo:true});
+      si++;
+    }
+    if(i % 3 === 0){
+      const kg = Math.round((82.5 - 0.04*i + 0.4*Math.sin(i*0.9))*10)/10;
+      body.push({date:new Date(day).toISOString(), kg:kg, demo:true});
+    }
+    day.setDate(day.getDate()+1);
+  }
+  return {unit:"kg", next: si%2===0 ? "A":"B",
+    exercises:(function(){ const o={}; for(const k in EX) o[k]={weight:w[k], inc:k==="deadlift"?5:2.5, failStreak:0, lastFailDay:null}; return o; })(),
+    history:history.reverse(), body:body,
+    vis:{squat:true,bench:true,row:true,ohp:true,deadlift:true,body:true}, draft:null};
+}
+function loadDemo(){
+  if(!confirm("Replace the current screen with ~8 weeks of DEMO data so you can test the graph and history?\n\nYour real data will be saved and restored when you remove the demo data.")) return;
+  localStorage.setItem(REAL_KEY, JSON.stringify(state));
+  state = genDemo();
+  save(); render();
+}
+function removeDemo(){
+  if(!localStorage.getItem(REAL_KEY)) return;
+  if(!confirm("Remove demo data and restore your real data?")) return;
+  try{ state = sanitize(JSON.parse(localStorage.getItem(REAL_KEY))); }catch(e){ state = defaultState(); }
+  localStorage.removeItem(REAL_KEY);
+  save(); render();
+}
+const demoActive = () => localStorage.getItem(REAL_KEY) !== null;
+
+/* ---------- Graph ---------- */
+function drawGraph(){
+  const hist = state.history.slice().reverse();
+  const series = {};
+  hist.forEach(h=>{
+    const t = new Date(h.date).getTime();
+    h.items.forEach(it=>{
+      if(!series[it.ex]) series[it.ex] = [];
+      series[it.ex].push({t:t, v:it.weight});
+    });
+  });
+  if(Array.isArray(state.body) && state.body.length){
+    series.body = state.body.slice()
+      .sort((a,b)=> new Date(a.date)-new Date(b.date))
+      .map(b=>({t:new Date(b.date).getTime(), v:b.kg}));
+  }
+  const vis = state.vis || {};
+  const active = SERIES_ORDER.filter(k => vis[k] !== false && series[k] && series[k].length);
+  if(!active.length) return "<div class='warm'>Nothing to plot — all series hidden or no data yet.</div>";
+
+  let tMin = Infinity, tMax = -Infinity, vMax = 0;
+  active.forEach(k => series[k].forEach(p=>{ if(p.t<tMin)tMin=p.t; if(p.t>tMax)tMax=p.t; if(p.v>vMax)vMax=p.v; }));
+  if(tMax===tMin) tMax = tMin + 86400000;
+  vMax = Math.max(vMax+10, 40);
+
+  const W=680, H=360, L=44, R=14, T=18, B=36;
+  const x = t => L + (t-tMin)/(tMax-tMin)*(W-L-R);
+  const niceStep = [5,10,20,25,50,100].find(s => vMax/s <= 7) || 100;
+  const yTop = Math.ceil(vMax/niceStep)*niceStep;
+  const y = v => T + (1 - v/yTop)*(H-T-B);
+
+  let s = "<svg class='chart' viewBox='0 0 "+W+" "+H+"' xmlns='http://www.w3.org/2000/svg'>";
+  for(let gv=0; gv<=yTop; gv+=niceStep){
+    const gy = y(gv);
+    s += "<line x1='"+L+"' y1='"+gy+"' x2='"+(W-R)+"' y2='"+gy+"' stroke='#3a3454' stroke-width='1'/>";
+    s += "<text x='"+(L-6)+"' y='"+(gy+4)+"' text-anchor='end'>"+gv+"</text>";
+  }
+  const nTicks = 5;
+  for(let i=0; i<=nTicks; i++){
+    const t = tMin + (tMax-tMin)*i/nTicks;
+    const tx = x(t);
+    s += "<line x1='"+tx+"' y1='"+T+"' x2='"+tx+"' y2='"+(H-B)+"' stroke='#3a3454' stroke-width='0.5' opacity='0.4'/>";
+    const d = new Date(t);
+    s += "<text x='"+tx+"' y='"+(H-B+18)+"' text-anchor='middle'>"+d.toLocaleDateString(undefined,{day:"numeric",month:"short"})+"</text>";
+  }
+  active.forEach(k=>{
+    const col = k==="body" ? BODY_COLOR : EX[k].color;
+    const dash = k==="body" ? " stroke-dasharray='6,4'" : "";
+    const pts = series[k].map(p=>x(p.t).toFixed(1)+","+y(p.v).toFixed(1)).join(" ");
+    s += "<polyline points='"+pts+"' fill='none' stroke='"+col+"' stroke-width='2'"+dash+" opacity='0.9'/>";
+    series[k].forEach(p=>{
+      const label = k==="body" ? "Bodyweight" : EX[k].name;
+      s += "<circle cx='"+x(p.t).toFixed(1)+"' cy='"+y(p.v).toFixed(1)+"' r='3.2' fill='"+col+"'><title>"+label+" · "+fmt(disp(p.v))+" "+u()+" · "+new Date(p.t).toLocaleDateString()+"</title></circle>";
+    });
+  });
+  s += "<text x='"+(L-6)+"' y='"+(T-6)+"' text-anchor='end' font-size='10'>"+u()+"</text>";
+  s += "</svg>";
+  return s;
+}
+function toggleVis(k){
+  if(!state.vis) state.vis = defaultState().vis;
+  state.vis[k] = state.vis[k] === false;
+  save(); render();
+}
+function setAllVis(on){
+  if(!state.vis) state.vis = defaultState().vis;
+  SERIES_ORDER.forEach(k => { state.vis[k] = on; });
+  save(); render();
+}
+
+/* ---------- Bodyweight ---------- */
+function addBodyweight(){
+  const el = document.getElementById("bwInput");
+  const v = parseFloat(el.value);
+  if(isNaN(v) || v < 25 || v > 350){ alert("Enter a bodyweight between 25 and 350 "+u()+"."); return; }
+  state.body.unshift({date:new Date().toISOString(), kg: fromDisp(v), demo:false});
+  save(); render();
+}
+function delBodyweight(i){ state.body.splice(i,1); save(); render(); }
+
+/* ---------- Views ---------- */
+let tab = "workout";
+
+function ensureDraft(){
+  if(!state.draft || state.draft.w !== state.next){
+    state.draft = { w: state.next, items: WORKOUTS[state.next].map(ex=>({ex, weight: state.exercises[ex].weight, sets:[]})) };
+    save();
+  }
+}
+
+function nextWeightLabel(item){
+  const st = state.exercises[item.ex];
+  const target = EX[item.ex].sets;
+  const logged = item.sets.slice(0, target).filter(v => !isUnset(v));
+  const anyFail = logged.some(r=>r>=0 && r<5);
+  const allDone = logged.length===target;
+  if(allDone && logged.every(r=>r===5)){
+    return "next session: <b style='color:var(--good)'>↑ "+disp(roundPlateKg(st.weight+st.inc))+" "+u()+"</b> (increase)";
+  }
+  if(anyFail){
+    let txt = "next session: <b style='color:var(--warn)'>repeat "+disp(st.weight)+" "+u()+"</b> (failed set)";
+    txt += " · fail " + (st.failStreak + 1) + "/3 toward deload";
+    return txt;
+  }
+  return "next: "+disp(st.weight)+" "+u()+" + "+disp(st.inc)+" "+u()+" if all sets hit";
+}
+
+function renderWorkout(){
+  ensureDraft();
+  const d = state.draft, w = d.w;
+  let html = "<h1>Workout "+w+"</h1><div class='sub'>"+new Date().toLocaleDateString(undefined,{weekday:"long",month:"short",day:"numeric"})+"</div>";
+
+  for(const k in state.exercises){
+    const e = state.exercises[k];
+    if(e.failStreak>=1 && WORKOUTS[w].includes(k)){
+      const left = 3 - e.failStreak;
+      html += "<div class='banner'>⚠️ "+EX[k].name+": failed "+e.failStreak+" workout"+(e.failStreak>1?"s":"")+" in a row at "+disp(e.weight)+" "+u()+". "+
+        (left===1 ? "One more failed workout and this exercise deloads −10%." : (left+" more failed workouts in a row and this exercise deloads −10%."))+"</div>";
+    }
+  }
+
+  d.items.forEach((item, i)=>{
+    const ex = EX[item.ex];
+    html += "<div class='card'><h2>"+ex.name+"</h2>"+
+      "<div class='meta'>"+ex.sets+"×5 · "+nextWeightLabel(item)+"</div>"+
+      "<div class='wrow'>"+
+        "<button class='wbtn' onclick='adjustWeight("+i+",-1)'>− "+disp(stepKg())+" "+u()+"</button>"+
+        "<span class='wval'>"+disp(item.weight)+" "+u()+"</span>"+
+        "<button class='wbtn' onclick='adjustWeight("+i+",1)'>+ "+disp(stepKg())+" "+u()+"</button>"+
+      "</div>"+
+      "<div class='platebox'>"+platesText(item.weight)+"</div>"+
+      "<div class='warm'>🔥 Warmup: "+warmupLine(item.weight)+"</div>"+
+      "<div class='sets'>";
+    for(let s=0; s<ex.sets; s++){
+      const reps = item.sets[s];
+      let cls="", lbl=(s+1);
+      if(!isUnset(reps)){ cls = reps===5?"done":"fail"; lbl = reps===5?"✓ 5":("✗ "+reps); }
+      html += "<button class='setbtn "+cls+"' onclick='tapSet("+i+","+s+")'>"+lbl+"</button>";
+    }
+    html += "</div></div>";
+  });
+
+  const allDone = d.items.every(it=> it.sets.slice(0,EX[it.ex].sets).filter(v=>!isUnset(v)).length===EX[it.ex].sets);
+  html += "<button class='bigbtn' "+(allDone?"":"disabled")+" onclick='finish()'>Finish workout → Workout "+(w==="A"?"B":"A")+"</button>";
+  html += "<button class='ghost' onclick='switchWorkout()'>Train "+(w==="A"?"B":"A")+" instead</button>";
+  html += "<div class='sub' style='margin-top:12px'>Tap a set to log 5 reps. Tap again to cycle down: ✓5 → ✗4 → ✗3 → ✗2 → ✗1 → ✗0 → clear. Use −/+ to nudge today's weight (also updates the exercise for future sessions). Any set under 5 reps repeats that exercise's weight; 3 failed workouts in a row (separate days) deloads that exercise −10%. Each exercise is judged independently.</div>";
+  return html;
+}
+
+function tapSet(i, s){
+  const item = state.draft.items[i];
+  const cur = item.sets[s];
+  const seq = [-1, 5, 4, 3, 2, 1, 0];
+  const idx = isUnset(cur) ? 0 : Math.max(0, seq.indexOf(cur));
+  const next = seq[(idx + 1) % seq.length];
+  const wasLogged = !isUnset(cur);
+  item.sets[s] = next;
+  if(!isUnset(next) && !wasLogged) startRest(180);
+  save(); render();
+}
+
+function adjustWeight(i, dir){
+  const item = state.draft.items[i];
+  const step = stepKg() * dir;
+  const ex = state.exercises[item.ex];
+  const min = BAR_KG;
+  item.weight = Math.max(min, Math.round((item.weight + step)*100)/100);
+  ex.weight = Math.max(min, Math.round((ex.weight + step)*100)/100);
+  save(); render();
+}
+
+function finish(){
+  const notes = completeWorkout(state.draft.w, state.draft.items);
+  render();
+  if(notes.length) alert("Deload applied:\n"+notes.join("\n"));
+}
+
+function switchWorkout(){
+  state.next = state.next==="A"?"B":"A";
+  state.draft = null; save(); render();
+}
+
+function renderHistory(){
+  let html = "<h1>History</h1>";
+  html += "<div class='card'><h2 style='font-size:1rem'>Progress</h2>";
+  const names = {squat:"Squat", bench:"Bench", row:"Row", ohp:"OHP", deadlift:"Deadlift", body:"Bodywt"};
+  html += "<div class='legend'>";
+  html += "<span class='chip ctrl' onclick='setAllVis(true)'>All</span>"+
+          "<span class='chip ctrl' onclick='setAllVis(false)'>None</span>";
+  SERIES_ORDER.forEach(k=>{
+    const on = state.vis[k] !== false;
+    const col = k==="body" ? BODY_COLOR : EX[k].color;
+    html += "<span class='chip"+(on?"":" off")+"' onclick='toggleVis(\""+k+"\")'><span class='dot' style='background:"+col+"'></span>"+names[k]+"</span>";
+  });
+  html += "</div>";
+  html += drawGraph();
+  html += "<div class='warm'>Tap a legend chip to show/hide a line; use All / None to reset quickly (e.g. None → tap Squat for just that lift). Solid lines = barbell lifts (top weight of each session). Dashed white = bodyweight.</div>";
+  html += "<div class='bwrow'><span style='font-size:.85rem;color:var(--dim)'>Bodyweight ("+u()+")</span>"+
+    "<input id='bwInput' type='number' step='any' placeholder='e.g. "+disp(80)+"'>"+
+    "<button class='ghost' style='margin-top:0' onclick='addBodyweight()'>+ Log</button></div>";
+  const bw = state.body.slice(0,6);
+  if(bw.length){
+    html += "<div class='warm' style='margin-top:6px'>Recent: ";
+    bw.forEach((b,i)=>{
+      html += fmt(disp(b.kg))+" "+u()+" <span style='cursor:pointer;color:var(--bad)' onclick='delBodyweight("+i+")'>✕</span> · ";
+    });
+    html = html.replace(/ · $/, "") + "</div>";
+  }
+  html += "</div>";
+
+  if(!state.history.length) return html + "<div class='card'><div class='sub' style='margin:0'>No workouts logged yet.</div></div>";
+  let hi = 0;
+  state.history.slice(0,30).forEach(h=>{
+    html += "<div class='card'><div class='hist-date'>"+new Date(h.date).toLocaleString(undefined,{weekday:"short",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})+" — Workout "+h.w+
+      " <span style='float:right;cursor:pointer;color:var(--bad)' onclick='delPastWorkout("+hi+")'>🗑</span></div>";
+    h.items.forEach(it=>{
+      const target = EX[it.ex].sets;
+      const arr = it.sets.slice(0, target).filter(v=>!isUnset(v));
+      const perfect = arr.length===target && arr.every(r=>r===5);
+      const repsTxt = it.sets.slice(0,target).map(v=>isUnset(v)?"–":v).join(",");
+      const idx = hi, exKey = it.ex;
+      html += "<div class='hist-ex'><span>"+EX[it.ex].name+"</span><span>"+
+        "<input type='number' step='any' value='"+disp(it.weight)+"' onchange='editPastWeight("+idx+",\""+exKey+"\",this.value)' style='width:64px;padding:4px;font-size:.8rem'> "+u()+
+        " × "+repsTxt+" <span class='"+(perfect?"ok":"miss")+"'>"+(perfect?"✓":"✗")+"</span></span></div>";
+    });
+    html += "</div>";
+    hi++;
+  });
+  return html;
+}
+
+function renderSettings(){
+  let html = "<h1>Settings</h1>";
+
+  html += "<div class='card guide'><h2>📖 How this app works</h2>"+
+    "<p><b>The file is the program; your data lives in this browser.</b> This app's code contains the interface and rules. Your workouts, weights and history are saved in the browser's local storage <i>for the site/address you opened it from</i> — not inside the code. That means:</p>"+
+    "<p>• Each device/browser keeps its own data. Opening the app elsewhere starts fresh there.</p>"+
+    "<p>• Deleting the file does <b>not</b> delete your history. Clearing the browser's storage/site data <b>would</b>.</p>"+
+    "<p><b>Installing on your phone (hosted version):</b></p>"+
+    "<p class='step'>1. Open the app's URL in Vanadium (regular browsing mode, never incognito).</p>"+
+    "<p class='step'>2. Menu (⋮) → <b>Add to Home screen</b> → Install. It launches fullscreen like a native app and works offline (cached by the service worker).</p>"+
+    "<p><b>Keeping data safe:</b> export a JSON backup regularly — Settings → ⬇ Export. Keep copies in Proton Drive.</p>"+
+    "<p><b>Seeing progress on your laptop or another device:</b> browser data doesn't sync by itself. Export backup on your phone → transfer the JSON (email / Proton Drive) → open the app on the other device → ⬆ Import. The phone stays your gym device; the laptop becomes a mirror for reviewing the graph.</p>"+
+    "<p><b>Moving to a different URL (domain change):</b> your data is tied to the exact address, so export → import once after switching and you're set.</p>"+
+    "</div>";
+
+  html += "<div class='card guide faq'><h2>❓ FAQ / Troubleshooting</h2>"+
+    faq("Logged a wrong weight or reps",
+        "During a session: tap the set button repeatedly to cycle to the right value, or cycle past ✗0 to clear it and start over. Weight nudges: use −/+ before finishing. Already finished: edit the weight directly in History (type the right number in the field next to the exercise).",
+        "After finishing, the app won't recalculate the automatic progression from your edit — if it matters, also fix the exercise's weight in Settings."),
+    faq("Accidentally finished a workout / trained the wrong day",
+        "Open History, find the workout, tap the 🗑 at its top-right to delete it. Then check Settings → weights: if the deleted session incremented weights, subtract the increment manually there.",
+        ""),
+    faq("Missed a workout — do I need to do anything?",
+        "No. The A/B rotation only advances when you finish a workout. If you trained the other workout instead, tap 'Train B/A instead' on the Workout screen before logging.",
+        ""),
+    faq("Started a workout but abandoned it",
+        "Just leave it. Unfinished sets don't count as failures (failures only register on Finish). Next time you open the app the same draft is still there — clear it by cycling any tapped sets back to blank, or ignore it and use 'Train B/A instead' if you want the other workout.",
+        ""),
+    faq("The rest timer didn't beep",
+        "The timer stops when the app goes to the background, and some phones silence web-app audio. Workaround: keep the screen on during rests, or lower your media volume. Check next session whether it works after 'Add to Home Screen'.",
+        ""),
+    faq("Opened the app and my history is gone",
+        "Most likely you opened a different copy of the app — a different URL, a local file instead of the hosted site, or a different browser. Data is tied to the exact address that saved it. Always launch via the home-screen icon. If truly gone: re-import your latest JSON backup.",
+        ""),
+    faq("Cleared browser data / new phone / reinstall",
+        "Export a JSON backup BEFORE any of these. Afterwards: open the app fresh, Settings → ⬆ Import, pick the backup. If no backup exists, the data cannot be recovered — this is why regular exports matter.",
+        ""),
+    faq("The app updated — when do changes arrive?",
+        "The service worker serves the cached copy instantly and refreshes in the background while online. After an update is published, close and reopen the app once: the first launch may show the old version, the next launch has the new one. No action needed beyond that.",
+        ""),
+    faq("Deload fired but I disagree with it",
+        "Deloads are automatic (3 failed workouts in a row on one exercise → −10% on that exercise). Override by setting the weight directly in Settings → Current weights. The streak counter resets after every deload or successful session.",
+        ""),
+    faq("Weights look wrong after switching kg ↔ lb",
+        "Units convert and round (kg to nearest 2.5, lb to nearest 5), so tiny rounding shifts are normal. Sanity-check the numbers in Settings → Current weights and nudge them if needed.",
+        ""),
+    faq("Demo data — what is it and how do I get rid of it?",
+        "Demo data is fake history for testing the graph. While it's active a banner shows in Settings; 'Remove demo data & restore my real data' brings back your own workouts exactly as they were. Exports made while demo is active export the demo — remove it first.",
+        ""),
+    faq("Updating to a new version of this app",
+        "Hosted: push the updated files to the repo — the app updates itself on the next launch while online. Local file: replace the file and open it in the same browser location — your data appears automatically (it's stored in the browser, not the file). Export a backup first anyway.",
+        "")
+    .replace(/^,|,$/g,"")+
+    "</div>";
+
+  html += "<div class='card'><div class='row'><span>Units</span><select onchange='setUnit(this.value)'>"+
+    "<option value='kg'"+(state.unit==="kg"?" selected":"")+">kg</option>"+
+    "<option value='lb'"+(state.unit==="lb"?" selected":"")+">lb</option></select></div></div>";
+
+  html += "<div class='card'><h2 style='font-size:.95rem'>Current weights & increments ("+u()+")</h2>";
+  for(const k in EX){
+    const e = state.exercises[k];
+    html += "<div class='row'><span>"+EX[k].name+(e.failStreak>0?" <span class='deload-tag'>"+e.failStreak+"/3 fail streak</span>":"")+"</span>"+
+      "<span><input type='number' step='any' value='"+disp(e.weight)+"' onchange='setW(\""+k+"\",this.value)' style='width:76px'> "+
+      "<input type='number' step='any' value='"+disp(e.inc)+"' onchange='setInc(\""+k+"\",this.value)' style='width:60px'></span></div>";
+  }
+  html += "<div class='warm'>Left column = current weight · right column = added per fully successful session. Per exercise independently: any set under 5 reps → repeat the weight; success resets the streak; failed workouts on different days count once each; 3 in a row → −10% deload. −/+ nudges shift the stored weight permanently.</div></div>";
+
+  html += "<div class='card'><h2 style='font-size:.95rem'>Demo data</h2>"+
+    (demoActive()
+      ? "<button class='ghost' onclick='removeDemo()'>↩ Remove demo data &amp; restore my real data</button><div class='warm'>Demo data is currently loaded (graph + history). Removing it brings back exactly what you had before.</div>"
+      : "<button class='ghost' onclick='loadDemo()'>🧪 Load ~8 weeks of demo data</button><div class='warm'>Fills history &amp; graph with realistic fake progression (including a squat fail-streak and deload) plus bodyweight readings, so you can test everything. Your real data is backed up and restored when you remove the demo.</div>")+
+    "</div>";
+
+  html += "<div class='card'><h2 style='font-size:.95rem'>Data</h2>"+
+    "<button class='ghost' onclick='exportData()'>⬇ Export backup (JSON)</button> "+
+    "<label class='ghost' style='display:inline-block;cursor:pointer'>⬆ Import<input type='file' accept='.json' style='display:none' onchange='importData(event)'></label> "+
+    "<button class='ghost' onclick='wipe()'>🗑 Reset everything</button>"+
+    "<div class='warm'>Export saves everything (history, bodyweight, weights, streaks) as a small file named like 5x5-backup-2026-12-26.json to your downloads. That file is your portable data: keep it in Proton Drive, email it, or import it into the app on another device with ⬆ Import. Import replaces the current device's data with the file's.</div></div>";
+  return html;
+}
+
+function faq(q,a,note){
+  return "<p class='q'>"+q+"</p><p class='a'>"+a+(note?" <span style='color:var(--warn)'>Note: "+note+"</span>":"")+"</p>";
+}
+
+function setUnit(v){
+  if(v===state.unit) return;
+  if(!confirm("Switch units? Existing weights and increments will be converted and rounded (kg→nearest 2.5, lb→nearest 5).")){ render(); return; }
+  state.unit = v;
+  const f = v==="lb" ? (kg)=>Math.round(kg*2.20462) : (kg)=>Math.round(kg/2.20462/2.5)*2.5;
+  for(const k in state.exercises){
+    state.exercises[k].weight = f(state.exercises[k].weight);
+    state.exercises[k].inc = f(state.exercises[k].inc);
+  }
+  if(state.draft) state.draft.items.forEach(it=>{ it.weight = f(it.weight); });
+  save(); render();
+}
+function setW(k,v){ const x = fromDisp(v); if(x!=null) state.exercises[k].weight = x; save(); render(); }
+function setInc(k,v){ const x = fromDisp(v); if(x!=null&&x>0) state.exercises[k].inc = x; save(); render(); }
+function exportData(){
+  const blob = new Blob([JSON.stringify(state,null,2)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "5x5-backup-"+new Date().toISOString().slice(0,10)+".json";
+  a.click();
+}
+function importData(ev){
+  const f = ev.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => { try{ const s = JSON.parse(r.result); if(s && s.exercises){ state = sanitize(s); localStorage.removeItem(REAL_KEY); save(); render(); alert("Imported ✔"); } else alert("Not a valid backup file."); }catch(e){ alert("Could not read file."); } };
+  r.readAsText(f);
+}
+function wipe(){ if(confirm("Delete ALL data permanently?")){ state = defaultState(); localStorage.removeItem(REAL_KEY); save(); render(); } }
+
+/* ---------- Shell ---------- */
+function render(){
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active", b.dataset.tab===tab));
+  const app = document.getElementById("app");
+  app.innerHTML = tab==="workout" ? renderWorkout() : tab==="history" ? renderHistory() : renderSettings();
+}
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>{ tab=b.dataset.tab; render(); }));
+render();
+
+/* ---------- PWA service worker (only when hosted on http/https) ---------- */
+if((location.protocol === "https:" || location.protocol === "http:") && "serviceWorker" in navigator){
+  navigator.serviceWorker.register("sw.js").catch(()=>{});
+}
+</script>
+</body>
+</html>
